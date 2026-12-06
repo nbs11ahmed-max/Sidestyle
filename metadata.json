@@ -1,0 +1,6 @@
+{
+  "name": "SideStyle AI",
+  "description": "AI-powered 2D car soccer freestyle autopilot, flip reset choreographer, and clip recorder.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

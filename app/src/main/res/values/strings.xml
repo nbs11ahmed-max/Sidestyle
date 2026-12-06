@@ -1,0 +1,33 @@
+<resources>
+    <string name="app_name">SideStyle AI</string>
+    <string name="nav_overlay">فوق اللعبة</string>
+    <string name="nav_arena">الحلبة</string>
+    <string name="nav_gallery">اللقطات</string>
+    <string name="nav_director">المخرج AI</string>
+
+    <string name="accessibility_service_label">SideStyle AI Freestyle Touch</string>
+    <string name="accessibility_service_desc">يمكّن الذكاء الاصطناعي من تنفيذ حركات الجمب ريست والستال عبر أزرار التحكم أثناء وضع التدريب والاستعراض.</string>
+
+    <string name="ai_autopilot_on">الذكاء يلعب الآن</string>
+    <string name="ai_autopilot_off">تحكم يدوي</string>
+    <string name="record_start">تسجيل اللقطة</string>
+    <string name="record_stop">إيقاف وحفظ</string>
+    <string name="reset_arena">إعادة الكرة</string>
+
+    <string name="style_multi_reset">ستال ريست x3</string>
+    <string name="style_gold_shot">قولد شوت</string>
+    <string name="style_purple_shot">بربل شوت</string>
+    <string name="style_ceiling_double">سقف + دبل تاب</string>
+
+    <string name="director_title">مخرج الحركات بالذكاء الاصطناعي</string>
+    <string name="director_subtitle">اطلب أي كومبو استعراضي وسيقوم البوت بتنفيذه داخل اللعبة أو الحلبة</string>
+    <string name="director_prompt_hint">مثال: ابدأ من الجدار وسوي دبل جمب ريست مع بربل شوت في الزاوية</string>
+    <string name="director_generate_btn">صمم ونفذ الكومبو</string>
+    <string name="director_analyze_image_btn">تحليل لقطة من لعبتك (صورة)</string>
+
+    <string name="gallery_title">معرض اللقطات الاستعراضية</string>
+    <string name="gallery_empty_title">لا توجد لقطات مسجلة بعد</string>
+    <string name="gallery_empty_desc">فعّل التسجيل من التراكب فوق اللعبة أو داخل الحلبة لحفظ أفضل الجمب ريست والأهداف</string>
+    <string name="export_mp4">تصدير فيديو MP4</string>
+    <string name="share_clip">مشاركة الفيديو</string>
+</resources>
