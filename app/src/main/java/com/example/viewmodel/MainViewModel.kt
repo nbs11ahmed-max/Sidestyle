@@ -249,9 +249,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI routine generation failed", e)
-                _aiDirectorState.value = AiDirectorState.Error(
-                    e.localizedMessage ?: "تعذر إنشاء الكومبو بالذكاء الاصطناعي. حاول مرة أخرى."
-                )
+                val raw = e.localizedMessage.orEmpty()
+                val friendly = if ("app check" in raw.lowercase() || "403" in raw) {
+                    "تعذر الاتصال بخدمة Gemini السحابية على هذا الجهاز (App Check 403). يمكنك استخدام القوالب الاستعراضية بالأسفل أو تشغيل وضع فوق اللعبة مباشرة بدون إنترنت.\n($raw)"
+                } else {
+                    raw.ifBlank { "تعذر إنشاء الكومبو بالذكاء الاصطناعي. حاول مرة أخرى." }
+                }
+                _aiDirectorState.value = AiDirectorState.Error(friendly)
             }
         }
     }
@@ -271,9 +275,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI screenshot analysis failed", e)
-                _aiDirectorState.value = AiDirectorState.Error(
-                    e.localizedMessage ?: "تعذر تحليل الصورة بالذكاء الاصطناعي."
-                )
+                val raw = e.localizedMessage.orEmpty()
+                val friendly = if ("app check" in raw.lowercase() || "403" in raw) {
+                    "تعذر تحليل الصورة عبر Gemini السحابي على هذا الجهاز (App Check 403). يمكنك الاستمرار بوضع التراكب فوق اللعبة مباشرة.\n($raw)"
+                } else {
+                    raw.ifBlank { "تعذر تحليل الصورة بالذكاء الاصطناعي." }
+                }
+                _aiDirectorState.value = AiDirectorState.Error(friendly)
             }
         }
     }

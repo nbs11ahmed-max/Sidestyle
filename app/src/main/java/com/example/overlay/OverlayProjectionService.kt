@@ -36,9 +36,7 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.ai.FreestyleAiRepository
 import com.example.data.AppDatabase
-import com.example.data.ClipRepository
 import com.example.data.RecordedClipEntity
 import com.example.engine.PresetRoutines
 import kotlinx.coroutines.CoroutineScope
@@ -73,8 +71,6 @@ class OverlayProjectionService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var windowManager: WindowManager
-    private lateinit var clipRepository: ClipRepository
-    private val aiRepository = FreestyleAiRepository()
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -107,9 +103,12 @@ class OverlayProjectionService : Service() {
 
     private var calibration = OverlayCalibration()
     private var currentPresetIndex = 0
+    private var isCollapsed = false
 
     // Floating UI Views
     private var floatingPillView: View? = null
+    private var expandedPanel: LinearLayout? = null
+    private var miniOrbBtn: TextView? = null
     private var statusTitleText: TextView? = null
     private var playPauseBtn: Button? = null
     private var recordBtn: Button? = null
@@ -137,7 +136,6 @@ class OverlayProjectionService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        clipRepository = ClipRepository(this, AppDatabase.getInstance(this).clipDao())
         calibration = OverlayPrefs.load(this)
         updateDisplayMetrics()
         createNotificationChannel()
@@ -201,10 +199,9 @@ class OverlayProjectionService : Service() {
             screenDensity = dm.densityDpi
         }
 
-        // Keep capture aspect ratio matching device orientation at ~540p for smooth CV + MP4
-        val scale = 960f / maxOf(screenWidth, screenHeight).toFloat()
+        val scale = 800f / maxOf(screenWidth, screenHeight).toFloat()
         captureWidth = ((screenWidth * scale).toInt() and 0xFFFE).coerceAtLeast(320)
-        captureHeight = ((screenHeight * scale).toInt() and 0xFFFE).coerceAtLeast(320)
+        captureHeight = ((screenHeight * scale).toInt() and 0xFFFE).coerceAtLeast(240)
     }
 
     private fun startMediaProjection(resultCode: Int, data: Intent) {
@@ -250,8 +247,7 @@ class OverlayProjectionService : Service() {
                 latestBitmap = cropped
 
                 if (isAiPlaying) {
-                    val obs = ScreenVisionTracker.analyzeFrame(cropped)
-                    lastObservation = obs
+                    lastObservation = ScreenVisionTracker.analyzeFrame(cropped)
                 }
                 if (isRecording) {
                     activeRecorder?.writeFrame(cropped)
@@ -279,15 +275,20 @@ class OverlayProjectionService : Service() {
     private fun showFloatingPill() {
         if (floatingPillView != null) return
 
-        val container = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 16, 22, 16)
+        }
+
+        val expanded = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 10, 14, 10)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E6090E1A"))
-                cornerRadius = 36f
-                setStroke(3, Color.parseColor("#00E5FF"))
+                setColor(Color.parseColor("#CC090E1A"))
+                cornerRadius = 26f
+                setStroke(2, Color.parseColor("#00E5FF"))
             }
         }
+        expandedPanel = expanded
 
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -297,22 +298,35 @@ class OverlayProjectionService : Service() {
         val titleTv = TextView(this).apply {
             text = "SideStyle AI • جاهز"
             setTextColor(Color.parseColor("#00E5FF"))
-            textSize = 12f
-            setPadding(0, 0, 16, 0)
+            textSize = 10f
+            setPadding(4, 0, 10, 0)
         }
         statusTitleText = titleTv
 
+        val minimizeBtn = Button(this).apply {
+            text = "—"
+            textSize = 11f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(10, 2, 10, 2)
+            minimumWidth = 0
+            minimumHeight = 0
+            setOnClickListener { setPillCollapsed(true) }
+        }
+
         val closeBtn = Button(this).apply {
             text = "✕"
-            textSize = 12f
-            setTextColor(Color.WHITE)
+            textSize = 11f
+            setTextColor(Color.parseColor("#FF5A6E"))
             setBackgroundColor(Color.TRANSPARENT)
-            minimumWidth = 70
-            minimumHeight = 70
+            setPadding(10, 2, 6, 2)
+            minimumWidth = 0
+            minimumHeight = 0
             setOnClickListener { stopSelfSafely() }
         }
 
         headerRow.addView(titleTv)
+        headerRow.addView(minimizeBtn)
         headerRow.addView(closeBtn)
 
         val btnRow = LinearLayout(this).apply {
@@ -320,24 +334,20 @@ class OverlayProjectionService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val playBtn = createOverlayButton("▶ تشغيل AI", "#00E5FF", "#090E1A") {
+        val playBtn = createOverlayButton("▶ العب", "#00E5FF", "#090E1A") {
             toggleAiPlay()
         }
         playPauseBtn = playBtn
 
-        val recBtn = createOverlayButton("● تسجيل", "#FF2E93", "#FFFFFF") {
+        val recBtn = createOverlayButton("● سجل", "#FF2E93", "#FFFFFF") {
             toggleScreenRecording()
         }
         recordBtn = recBtn
 
-        val calBtn = createOverlayButton("معايرة", "#192338", "#F1F5F9") {
+        val calBtn = createOverlayButton("ضبط", "#192338", "#F1F5F9") {
             toggleCalibrationMarkers()
         }
         calibrateBtn = calBtn
-
-        val aiCalBtn = createOverlayButton("ذكاء AI", "#192338", "#00F5A0") {
-            runGeminiAutoDetect()
-        }
 
         val stBtn = createOverlayButton(PresetRoutines.allPresets[currentPresetIndex].titleAr, "#192338", "#FFB800") {
             currentPresetIndex = (currentPresetIndex + 1) % PresetRoutines.allPresets.size
@@ -350,11 +360,30 @@ class OverlayProjectionService : Service() {
         btnRow.addView(playBtn)
         btnRow.addView(recBtn)
         btnRow.addView(calBtn)
-        btnRow.addView(aiCalBtn)
         btnRow.addView(stBtn)
 
-        container.addView(headerRow)
-        container.addView(btnRow)
+        expanded.addView(headerRow)
+        expanded.addView(btnRow)
+
+        val miniOrb = TextView(this).apply {
+            text = "AI"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#00E5FF"))
+            visibility = View.GONE
+            width = 104
+            height = 104
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#D9090E1A"))
+                setStroke(4, Color.parseColor("#00E5FF"))
+            }
+            setOnClickListener { setPillCollapsed(false) }
+        }
+        miniOrbBtn = miniOrb
+
+        root.addView(expanded)
+        root.addView(miniOrb)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -370,37 +399,56 @@ class OverlayProjectionService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 40
-            y = 90
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = 14
         }
 
-        // Make pill draggable via header
+        // Make pill & mini orb draggable
         var initX = 0
         var initY = 0
         var touchX = 0f
         var touchY = 0f
-        headerRow.setOnTouchListener { _, event ->
+        var moved = false
+        val dragListener = View.OnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initX = params.x
                     initY = params.y
                     touchX = event.rawX
                     touchY = event.rawY
+                    moved = false
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = initX + (event.rawX - touchX).toInt()
-                    params.y = initY + (event.rawY - touchY).toInt()
-                    windowManager.updateViewLayout(container, params)
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    if (abs(dx) > 8 || abs(dy) > 8) moved = true
+                    params.x = initX + dx
+                    params.y = initY + dy
+                    windowManager.updateViewLayout(root, params)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved && v === miniOrb) {
+                        setPillCollapsed(false)
+                    }
                     true
                 }
                 else -> false
             }
         }
+        headerRow.setOnTouchListener(dragListener)
+        miniOrb.setOnTouchListener(dragListener)
 
-        windowManager.addView(container, params)
-        floatingPillView = container
+        windowManager.addView(root, params)
+        floatingPillView = root
+    }
+
+    private fun setPillCollapsed(collapsed: Boolean) {
+        isCollapsed = collapsed
+        expandedPanel?.visibility = if (collapsed) View.GONE else View.VISIBLE
+        miniOrbBtn?.visibility = if (collapsed) View.VISIBLE else View.GONE
     }
 
     private fun createOverlayButton(
@@ -411,20 +459,20 @@ class OverlayProjectionService : Service() {
     ): Button {
         return Button(this).apply {
             text = label
-            textSize = 11f
+            textSize = 10f
             setTextColor(Color.parseColor(textHex))
-            setPadding(18, 8, 18, 8)
+            setPadding(14, 6, 14, 6)
             minWidth = 0
             minHeight = 0
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(bgHex))
-                cornerRadius = 22f
+                cornerRadius = 18f
             }
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(6, 6, 6, 0)
+                setMargins(4, 4, 4, 0)
             }
             layoutParams = lp
             setOnClickListener { onClick() }
@@ -434,7 +482,7 @@ class OverlayProjectionService : Service() {
     private fun toggleAiPlay() {
         val accService = FreestyleAccessibilityService.getInstance()
         if (!isAiPlaying && accService == null) {
-            statusTitleText?.text = "فعّل إذن إمكانية الوصول أولاً!"
+            statusTitleText?.text = "فعّل إذن اللمس من الإعدادات!"
             OverlayStateBus.update { it.copy(statusLabelAr = "يرجى تفعيل Accessibility Service") }
             return
         }
@@ -442,14 +490,13 @@ class OverlayProjectionService : Service() {
         isAiPlaying = !isAiPlaying
         if (isAiPlaying) {
             playPauseBtn?.text = "⏸ إيقاف"
-            statusTitleText?.text = "AI يستعرض الآن (جمب ريست)"
+            statusTitleText?.text = "AI يستعرض الآن"
             OverlayStateBus.update { it.copy(aiPlaying = true, statusLabelAr = "البوت يستعرض فوق اللعبة الآن") }
             startAiFreestyleGestureLoop()
         } else {
-            playPauseBtn?.text = "▶ تشغيل AI"
+            playPauseBtn?.text = "▶ العب"
             statusTitleText?.text = "SideStyle AI • متوقف"
             aiLoopJob?.cancel()
-            accService?.resetJoystickStroke()
             OverlayStateBus.update { it.copy(aiPlaying = false, statusLabelAr = "تم إيقاف البوت") }
         }
     }
@@ -461,6 +508,10 @@ class OverlayProjectionService : Service() {
             var stallStep = 0
             var lastJumpTick = -10
             var lastStallTick = -10
+            var lastCar: ControlPoint? = null
+            var lastBall: ControlPoint? = null
+            var missedTicks = 0
+            var sweepDir = 1f
 
             while (isActive && isAiPlaying) {
                 val acc = FreestyleAccessibilityService.getInstance()
@@ -471,70 +522,108 @@ class OverlayProjectionService : Service() {
 
                 updateDisplayMetrics()
                 val obs = lastObservation
-                val car = obs.carNorm
-                val ball = obs.ballNorm
+                if (obs.carNorm != null) lastCar = obs.carNorm
+                if (obs.ballNorm != null) lastBall = obs.ballNorm
+                if (obs.carNorm != null && obs.ballNorm != null) {
+                    missedTicks = 0
+                } else {
+                    missedTicks++
+                }
+
+                val car = if (missedTicks <= 6) lastCar else null
+                val ball = if (missedTicks <= 6) lastBall else null
                 val preset = PresetRoutines.allPresets[currentPresetIndex]
 
-                var joyX = 0.65f
-                var joyY = -0.35f
-                var holdBoost = true
+                var joyX: Float
+                var joyY: Float
+                var holdBoost: Boolean
                 var tapJump = false
                 var tapStall = false
 
                 if (car != null && ball != null) {
                     val dx = ball.xNorm - car.xNorm
                     val dy = ball.yNorm - car.yNorm
-                    val ballAboveCar = dy < -0.04f
+                    val ballAirborne = ball.yNorm < 0.56f
+                    val carAirborne = car.yNorm < 0.60f
 
-                    if (ballAboveCar && abs(dx) < 0.16f) {
-                        // Ball is in the air right above car -> align wheels upward for Flip Reset & Stall!
-                        joyX = (dx * 4.5f).coerceIn(-1f, 1f)
-                        joyY = -0.85f // Aim upward/inverted under ball
-                        holdBoost = dy < -0.09f
+                    // Wall safety clamp so car never gets stuck hugging a wall!
+                    if (car.xNorm > 0.87f && dx < -0.05f) {
+                        joyX = -0.95f
+                        joyY = -0.25f
+                        holdBoost = true
+                        if (tick - lastJumpTick >= 8 && car.yNorm > 0.62f) {
+                            tapJump = true
+                            lastJumpTick = tick
+                        }
+                        statusTitleText?.text = "دوران نحو الكرة ◀"
+                    } else if (car.xNorm < 0.13f && dx > 0.05f) {
+                        joyX = 0.95f
+                        joyY = -0.25f
+                        holdBoost = true
+                        if (tick - lastJumpTick >= 8 && car.yNorm > 0.62f) {
+                            tapJump = true
+                            lastJumpTick = tick
+                        }
+                        statusTitleText?.text = "دوران نحو الكرة ▶"
+                    } else if (ballAirborne && dy < -0.03f && abs(dx) < 0.20f) {
+                        // Aerial freestyle under the ball!
+                        joyX = (dx * 5.2f).coerceIn(-1f, 1f)
+                        joyY = -0.88f
+                        holdBoost = dy < -0.08f || !carAirborne
 
-                        if (tick - lastStallTick >= 7 && stallStep < preset.targetResets) {
+                        if (!carAirborne && tick - lastJumpTick >= 7) {
+                            tapJump = true
+                            lastJumpTick = tick
+                            statusTitleText?.text = "إقلاع نحو الكرة!"
+                        } else if (carAirborne && tick - lastStallTick >= 5 && stallStep < preset.targetResets) {
                             tapStall = true
                             lastStallTick = tick
                             stallStep++
-                            statusTitleText?.text = "جمب ريست + ستال x$stallStep!"
-                        } else if (stallStep >= preset.targetResets && tick - lastJumpTick >= 8) {
-                            // Execute finisher flip (Gold/Purple/Double Tap)
+                            statusTitleText?.text = "جمب ريست + ستال x$stallStep"
+                        } else if (carAirborne && stallStep >= preset.targetResets && tick - lastJumpTick >= 6) {
                             tapJump = true
-                            joyX = if (preset.finisherType.name == "GOLD_SHOT") -0.95f else 0.95f
-                            joyY = -0.3f
+                            joyX = if (preset.finisherType.name == "GOLD_SHOT") -0.95f else if (ball.xNorm >= 0.5f) 0.95f else -0.95f
+                            joyY = -0.35f
                             lastJumpTick = tick
                             stallStep = 0
-                            statusTitleText?.text = "إنهاء ${preset.finisherType.labelAr}!"
+                            statusTitleText?.text = "ضربة ${preset.finisherType.labelAr}!"
                         }
                     } else {
-                        // Drive under or behind the ball and pop it up!
-                        val targetX = ball.xNorm - 0.06f
-                        val errX = targetX - car.xNorm
-                        joyX = (errX * 5.5f).coerceIn(-1f, 1f)
-                        joyY = if (ball.yNorm < 0.68f) -0.65f else 0f
-                        holdBoost = abs(errX) > 0.08f || ball.yNorm < 0.65f
-                        if (abs(errX) < 0.09f && car.yNorm > 0.66f && tick - lastJumpTick >= 10) {
+                        // Ground chase & pop into the air!
+                        joyX = (dx * 6.5f).coerceIn(-1f, 1f)
+                        if (abs(joyX) < 0.45f) joyX = if (dx >= 0f) 0.55f else -0.55f
+                        joyY = if (abs(dx) < 0.14f) -0.75f else -0.10f
+                        holdBoost = abs(dx) > 0.09f || ballAirborne
+
+                        if (abs(dx) < 0.12f && abs(dy) < 0.16f && tick - lastJumpTick >= 8) {
                             tapJump = true
                             lastJumpTick = tick
                             stallStep = 0
-                            statusTitleText?.text = "رفع الكرة للاستعراض..."
+                            statusTitleText?.text = "رفع الكرة للهواء!"
+                        } else {
+                            statusTitleText?.text = if (dx >= 0f) "ملاحقة الكرة ▶" else "ملاحقة الكرة ◀"
                         }
                     }
+
                     OverlayStateBus.update {
                         it.copy(trackedCarNorm = car, trackedBallNorm = ball)
                     }
                 } else {
-                    // Predictive freestyle sweep while scanning for ball/car lock
-                    val cycle = tick % 24
-                    joyX = if (cycle < 12) 0.85f else -0.45f
-                    joyY = if (cycle in 6..16) -0.8f else 0.1f
-                    holdBoost = cycle in 4..18
-                    if (cycle == 6) tapJump = true
-                    if (cycle == 12) tapStall = true
-                    statusTitleText?.text = "تتبع الشاشة وتجهيز الاستعراض..."
+                    // Active omnidirectional freestyle patrol when vision isn't locked yet
+                    if (tick % 16 == 0) sweepDir = -sweepDir
+                    val phase = tick % 16
+                    joyX = sweepDir * 0.9f
+                    joyY = when {
+                        phase in 4..10 -> -0.82f
+                        else -> -0.15f
+                    }
+                    holdBoost = phase in 2..12
+                    if (phase == 4) tapJump = true
+                    if (phase == 9) tapStall = true
+                    statusTitleText?.text = "بحث نشط + استعراض"
                 }
 
-                acc.dispatchFreestyleControls(
+                acc.dispatchControlStep(
                     screenWidth = screenWidth,
                     screenHeight = screenHeight,
                     calibration = calibration,
@@ -543,11 +632,11 @@ class OverlayProjectionService : Service() {
                     holdBoost = holdBoost,
                     tapJump = tapJump,
                     tapStall = tapStall,
-                    durationMs = 85L
+                    durationMs = 135L
                 )
 
                 tick++
-                delay(90L)
+                delay(15L)
             }
         }
     }
@@ -562,7 +651,7 @@ class OverlayProjectionService : Service() {
                 activeRecordingFile = outFile
                 isRecording = true
                 recordBtn?.text = "■ حفظ"
-                statusTitleText?.text = "جاري تسجيل الشاشة MP4..."
+                statusTitleText?.text = "يسجل MP4..."
                 OverlayStateBus.update { it.copy(recordingScreen = true, statusLabelAr = "يسجل شاشة اللعبة الآن") }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start screen recorder", e)
@@ -574,7 +663,7 @@ class OverlayProjectionService : Service() {
             val outFile = activeRecordingFile
             activeRecorder = null
             activeRecordingFile = null
-            recordBtn?.text = "● تسجيل"
+            recordBtn?.text = "● سجل"
 
             serviceScope.launch(Dispatchers.IO) {
                 val durationMs = recorder?.stop() ?: 0L
@@ -600,49 +689,21 @@ class OverlayProjectionService : Service() {
                     )
                 }
             }
-            statusTitleText?.text = "تم حفظ الفيديو في المعرض!"
-        }
-    }
-
-    private fun runGeminiAutoDetect() {
-        val bmp = latestBitmap
-        if (bmp == null) {
-            statusTitleText?.text = "انتظر ثانية لالتقاط الشاشة..."
-            return
-        }
-        val copyBmp = bmp.copy(Bitmap.Config.ARGB_8888, false)
-        statusTitleText?.text = "Gemini يحلل أزرار اللعبة..."
-        serviceScope.launch {
-            try {
-                val (detectedCal, tipAr) = aiRepository.detectControlsFromScreen(copyBmp)
-                calibration = detectedCal
-                OverlayPrefs.save(this@OverlayProjectionService, detectedCal)
-                if (isCalibrating) {
-                    removeCalibrationMarkers()
-                    showCalibrationMarkers()
-                }
-                statusTitleText?.text = "تم الضبط بـ AI!"
-                OverlayStateBus.update { it.copy(statusLabelAr = tipAr) }
-            } catch (e: Exception) {
-                Log.e(TAG, "Gemini auto-detect failed", e)
-                statusTitleText?.text = "تعذر التحليل: استخدم المعايرة اليدوية"
-            } finally {
-                copyBmp.recycle()
-            }
+            statusTitleText?.text = "تم حفظ الفيديو!"
         }
     }
 
     private fun toggleCalibrationMarkers() {
         isCalibrating = !isCalibrating
         if (isCalibrating) {
-            calibrateBtn?.text = "حفظ المواقع"
+            calibrateBtn?.text = "حفظ"
             showCalibrationMarkers()
-            statusTitleText?.text = "اسحب الدوائر فوق أزرار اللعبة"
+            statusTitleText?.text = "اسحب الدوائر فوق الأزرار"
         } else {
-            calibrateBtn?.text = "معايرة"
+            calibrateBtn?.text = "ضبط"
             removeCalibrationMarkers()
             OverlayPrefs.save(this, calibration)
-            statusTitleText?.text = "تم حفظ مواقع الأزرار!"
+            statusTitleText?.text = "تم حفظ المواقع!"
         }
         OverlayStateBus.update { it.copy(calibrating = isCalibrating) }
     }
@@ -664,7 +725,7 @@ class OverlayProjectionService : Service() {
             initial: ControlPoint,
             onMoved: (ControlPoint) -> Unit
         ) {
-            val sizePx = 116
+            val sizePx = 112
             val marker = TextView(this).apply {
                 text = label
                 textSize = 11f

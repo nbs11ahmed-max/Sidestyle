@@ -13,10 +13,10 @@ data class ControlPoint(
 )
 
 data class OverlayCalibration(
-    val joystick: ControlPoint = ControlPoint(0.14f, 0.78f),
-    val boost: ControlPoint = ControlPoint(0.66f, 0.85f),
-    val jump: ControlPoint = ControlPoint(0.78f, 0.84f),
-    val stall: ControlPoint = ControlPoint(0.90f, 0.82f)
+    val joystick: ControlPoint = ControlPoint(0.145f, 0.775f),
+    val boost: ControlPoint = ControlPoint(0.655f, 0.845f),
+    val jump: ControlPoint = ControlPoint(0.775f, 0.835f),
+    val stall: ControlPoint = ControlPoint(0.900f, 0.815f)
 )
 
 data class OverlayRuntimeStatus(
